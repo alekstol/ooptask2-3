@@ -4,11 +4,8 @@ package org.example.model;
  */
 public enum Suit {
     CLUBS("♣"), DIAMONDS("♦"), SPADES("♠"), HEARTS("♥");
-
     private final String symbol;
-
     Suit(String symbol) { this.symbol = symbol; }
-
     /** Символ масти для вывода. */
     public String getSymbol() { return symbol; }
 }

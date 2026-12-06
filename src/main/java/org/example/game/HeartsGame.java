@@ -1,7 +1,6 @@
 package org.example.game;
 import org.example.model.*;
 import org.example.strategy.Strategy;
-
 import java.util.*;
 /**
  * Механика игры «Червы». Не пишет в консоль — только накапливает {@link GameEvent}.
@@ -9,15 +8,13 @@ import java.util.*;
  * поэтому при одинаковом зерне партия воспроизводима.
  */
 public class HeartsGame {
-
     private static final int MAX_SCORE_DEFAULT = 100;
     private static final int PASS_COUNT = 3;
-
     private final Random random;
     private final List<Player> players;
     private final Map<String, Strategy> strategies = new LinkedHashMap<>();
     private final List<GameEvent> events = new ArrayList<>();
-
+    private final Set<Card> playedCards = new HashSet<>();
     private int roundNumber = 0;
     private List<Card> currentTrick = new ArrayList<>();
     private Suit currentSuit = null;
@@ -33,24 +30,19 @@ public class HeartsGame {
         this.trickLeader = 0;
     }
 
-    /** Назначает стратегию игроку по имени. */
     public void setStrategy(String playerName, Strategy s) {
         strategies.put(playerName, Objects.requireNonNull(s));
     }
-
     public List<GameEvent> getEvents() { return Collections.unmodifiableList(events); }
 
-    /** Снимок текущего состояния. */
     public GameState snapshot() {
         return new GameState(players, roundNumber, currentTrick,
-                currentSuit, heartsBroken, trickLeader);
+                currentSuit, heartsBroken, trickLeader, playedCards);
     }
 
-    /** Играет партию до {@code maxScore} очков у любого игрока. */
     public void playGame(int maxScore) {
         players.forEach(Player::resetTotalScore);
         roundNumber = 0;
-
         while (!isGameOver(maxScore)) {
             playRound();
             roundNumber++;
@@ -58,55 +50,42 @@ public class HeartsGame {
         events.add(new GameEvent(GameEvent.Type.GAME_END,
                 "Игра окончена. Итог: " + scoreSummary()));
     }
-
-    /** Играет партию до 100 очков (по умолчанию). */
     public void playGame() { playGame(MAX_SCORE_DEFAULT); }
-
     public boolean isGameOver(int maxScore) {
         return players.stream().anyMatch(p -> p.getTotalScore() >= maxScore);
     }
-
     private String scoreSummary() {
         StringBuilder sb = new StringBuilder();
         for (Player p : players) sb.append(p.getName()).append("=").append(p.getTotalScore()).append(" ");
         return sb.toString().trim();
     }
-
-    /** Один раунд: раздача, передача, 13 взяток, подсчёт. */
     public RoundResult playRound() {
         dealCards();
         passCards();
         for (int i = 0; i < 13; i++) playTrick();
         return endRound();
     }
-
     private void dealCards() {
         List<Card> deck = new ArrayList<>(52);
         for (Suit s : Suit.values())
             for (Rank r : Rank.values())
                 deck.add(new Card(s, r));
         Collections.shuffle(deck, random);
-
-        players.forEach(p -> p.getHand().forEach(p::removeCard)); // очистка
-        for (Player p : players) {
-            for (Card c : p.getHand()) p.removeCard(c);
-        }
-
+        players.forEach(Player::clearHand);
+        playedCards.clear();
         int idx = 0;
         for (Card c : deck) {
             players.get(idx % players.size()).addCard(c);
             idx++;
         }
-
         events.add(new GameEvent(GameEvent.Type.DEAL, "Раздача: " + players.size() + " игроков"));
     }
-
-    /** Передаёт по 3 карты: направление чередуется каждый раунд (лево, право, через одного). */
+    /**
+     * Передаёт по 3 карты. Направление чередуется каждый раунд:
+     * 0 — влево, 1 — вправо, 2 — через одного. Без повторения одного и того же.
+     */
     void passCards() {
-        int dir = roundNumber % 3;
-        if (dir == 2) {
-            dir = 0;
-        }
+        int dir = roundNumber % 3;   // 0, 1, 2 — все три направления участвуют
         List<List<Card>> toPass = new ArrayList<>();
         for (Player p : players) {
             List<Card> hand = p.getHand();
@@ -120,13 +99,19 @@ public class HeartsGame {
             for (Card c : toPass.get(i)) players.get(i).removeCard(c);
         int n = players.size();
         for (int i = 0; i < n; i++) {
-            int target = (dir == 0) ? (i + 1) % n : (i - 1 + n) % n;
+            int target;
+            if (dir == 0) target = (i + 1) % n;          // влево
+            else if (dir == 1) target = (i - 1 + n) % n; // вправо
+            else target = (i + n / 2) % n;               // через одного (для 4 игроков — напротив)
             for (Card c : toPass.get(i)) players.get(target).addCard(c);
         }
         events.add(new GameEvent(GameEvent.Type.PASS,
-                "Передача " + (dir == 0 ? "влево" : "вправо")));
+                "Передача " + switch (dir) {
+                    case 0 -> "влево";
+                    case 1 -> "вправо";
+                    default -> "через одного";
+                }));
     }
-    /** Одна взятка: по очереди все кладут карту. */
     void playTrick() {
         currentTrick.clear();
         currentSuit = null;
@@ -138,21 +123,10 @@ public class HeartsGame {
                 throw new IllegalStateException("Нет допустимых ходов у " + p.getName());
             Strategy s = strategies.get(p.getName());
             if (s == null) throw new IllegalStateException("Нет стратегии у " + p.getName());
-
             Card chosen = s.chooseCard(legal, snapshot());
             playCard(p, chosen);
         }
-        Card best = currentTrick.get(0);
         int bestIdx = 0;
-        for (int i = 1; i < currentTrick.size(); i++) {
-            Card c = currentTrick.get(i);
-            if (c.getSuit() == currentSuit && c.compareTo(best) > 0
-                    && (best.getSuit() != currentSuit || c.getSuit() == currentSuit)) {
-                best = c;
-                bestIdx = i;
-            }
-        }
-        bestIdx = 0;
         for (int i = 1; i < currentTrick.size(); i++) {
             Card c = currentTrick.get(i);
             if (c.getSuit() == currentSuit &&
@@ -163,7 +137,6 @@ public class HeartsGame {
         }
         int winner = (trickLeader + bestIdx) % players.size();
         lastTrickWinner = winner;
-
         int points = currentTrick.stream().mapToInt(Card::penaltyPoints).sum();
         if (points > 0) {
             players.get(winner).addRoundScore(points);
@@ -173,16 +146,9 @@ public class HeartsGame {
             events.add(new GameEvent(GameEvent.Type.TRICK_END,
                     "Взятку взял " + players.get(winner).getName() + ", без очков"));
         }
-
         trickLeader = winner;
     }
-    /**
-     * Допустимые ходы для игрока.
-     * <ul>
-     *   <li>Первый ход взятки: любую, кроме червей, если пробой не случился и есть другие масти.</li>
-     *   <li>Не первый ход: если есть масть хода — только её; иначе — любую, но черви только при пробое.</li>
-     * </ul>
-     */
+
     public List<Card> legalMoves(Player p) {
         List<Card> hand = p.getHand();
         if (hand.isEmpty()) return List.of();
@@ -197,14 +163,13 @@ public class HeartsGame {
                 .filter(c -> c.getSuit() == currentSuit)
                 .toList();
         if (!inSuit.isEmpty()) return inSuit;
-
         List<Card> noHearts = hand.stream()
                 .filter(c -> c.getSuit() != Suit.HEARTS)
                 .toList();
         if (!heartsBroken && !noHearts.isEmpty()) return noHearts;
         return hand;
     }
-    /** Кладёт карту. Бросает {@link IllegalMoveException}, если ход недопустим. */
+
     public void playCard(Player p, Card c) {
         if (!p.hasCard(c))
             throw new IllegalMoveException("Карты " + c + " нет в руке игрока " + p.getName());
@@ -212,17 +177,16 @@ public class HeartsGame {
             throw new IllegalMoveException("Недопустимый ход: " + c + " (масть хода " + currentSuit + ")");
         p.removeCard(c);
         currentTrick.add(c);
+        playedCards.add(c);
         if (currentSuit == null) currentSuit = c.getSuit();
         if (c.getSuit() == Suit.HEARTS) heartsBroken = true;
-
         events.add(new GameEvent(GameEvent.Type.PLAY, p.getName() + " → " + c));
     }
+
     RoundResult endRound() {
-        // «Забрать всё»: если один игрок собрал все 26 — он получает 0, остальные +26
         int totalPenalty = players.stream().mapToInt(Player::getRoundScore).sum();
         boolean shootMoon = totalPenalty == 26 &&
                 players.stream().anyMatch(p -> p.getRoundScore() == 26);
-
         Map<String, Integer> scores = new LinkedHashMap<>();
         for (Player p : players) {
             if (shootMoon && p.getRoundScore() == 26) {
@@ -238,7 +202,6 @@ public class HeartsGame {
         currentTrick.clear();
         currentSuit = null;
         heartsBroken = false;
-
         return new RoundResult(scores, shootMoon);
     }
 }

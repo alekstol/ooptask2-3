@@ -5,7 +5,6 @@ import org.example.strategy.HighestCardStrategy;
 import org.example.strategy.LowestCardStrategy;
 import org.example.strategy.RandomStrategy;
 import org.example.view.ConsoleView;
-
 import java.util.*;
 public class Main {
     public static void main(String[] args) {
