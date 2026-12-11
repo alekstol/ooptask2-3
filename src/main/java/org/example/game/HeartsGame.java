@@ -100,9 +100,9 @@ public class HeartsGame {
         int n = players.size();
         for (int i = 0; i < n; i++) {
             int target;
-            if (dir == 0) target = (i + 1) % n;          // влево
-            else if (dir == 1) target = (i - 1 + n) % n; // вправо
-            else target = (i + n / 2) % n;               // через одного (для 4 игроков — напротив)
+            if (dir == 0) target = (i + 1) % n;
+            else if (dir == 1) target = (i - 1 + n) % n;
+            else target = (i + n / 2) % n;
             for (Card c : toPass.get(i)) players.get(target).addCard(c);
         }
         events.add(new GameEvent(GameEvent.Type.PASS,

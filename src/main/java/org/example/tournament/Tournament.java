@@ -21,7 +21,7 @@ public class Tournament {
     private final long baseSeed;
     public Tournament(List<StrategyFactory> factories, int games, int maxScore, long baseSeed) {
         if (factories.size() < 3 || factories.size() > 4)
-            throw new IllegalArgumentException("Нужно 3–4 стратегии");
+            throw new IllegalArgumentException("нужно 3–4 стратегии");
         this.factories = List.copyOf(factories);
         this.games = games;
         this.maxScore = maxScore;

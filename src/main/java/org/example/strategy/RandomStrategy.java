@@ -7,9 +7,7 @@ import java.util.Random;
 public class RandomStrategy implements Strategy {
 
     private final Random random;
-
     public RandomStrategy(Random random) { this.random = random; }
-
     @Override
     public Card chooseCard(List<Card> legalMoves, GameState state) {
         return legalMoves.get(random.nextInt(legalMoves.size()));
